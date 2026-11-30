@@ -248,7 +248,7 @@ class DepartmentUser(models.Model):
 
     # Used exclusively for automated offboarding
     offboarding_staged_at = models.DateTimeField(null=True, editable=False, help_text="Date that the DepartmentUser record and Entra ID account were initially staged for deletion.")
-    azure_exempt_from_deletion = models.BooleanField(default=False, help_text = "Entra ID account and Department User record are exempt from being automatically deleted after the grace period.")
+    offboarding_exempt = models.BooleanField(default=False, verbose_name="Exempt from automatic offboarding", help_text = "Entra ID account and Department User record are exempt from being automatically deleted after the grace period.")
     offboarding_ticket_id = models.CharField(
         max_length=128,
         null=True,
@@ -1361,6 +1361,12 @@ class DepartmentUser(models.Model):
                     revoke_url = f"https://graph.microsoft.com/v1.0/users/{self.azure_guid}/revokeSignInSessions"
                     requests.post(revoke_url, headers=headers)
                     LOGGER.info(f"{logging_context.upper()}: {self} Entra ID account user sessions revoked")
+
+    def delete_entra_account(self, token: dict = {}, container: str = "azuread", logging_context: str = "DIRECT CALL"):
+        """
+        Deletes the user's entra account and onprem AD account (if applicable).
+        """
+        pass
 
 
     def update_from_ascender_data(self):
