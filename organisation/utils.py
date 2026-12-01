@@ -613,7 +613,10 @@ def create_freshservice_ticket(
         status: int,
         source: int,
         cc_emails: list[str],
-        group_id: int | None = None
+        group_id: int | None = None,
+        priority: int = 1,
+        ticket_type: str = "Service Request",
+        requester_id: int = settings.FRESHSERVICE_SYSTEM_ACCOUNT_ID
         ) -> str | None:
     """
     Creates a freshservice ticket and returns the ticket ID if successful.
@@ -628,10 +631,12 @@ def create_freshservice_ticket(
         "sub_category": sub_category,
         "status": status,
         "source": source,
-        "cc_emails":cc_emails
+        "cc_emails": cc_emails,
+        "priority": priority,
+        "requester_id": requester_id,
+        "type": ticket_type,
+        "group_id": group_id
     }
-    if group_id is not None:
-        data["group_id"] = group_id
         
     resp = requests.post(url, auth=FRESHSERVICE_AUTH, json=data)
     resp.raise_for_status()
@@ -641,7 +646,7 @@ def create_freshservice_ticket(
     if "ticket" in content:
         return content["ticket"].get("id")
 
-def update_freshservice_ticket_status(ticket_id: int, status: int) -> None:
+def update_freshservice_ticket_status(ticket_id: str, status: int) -> None:
     """
     Updates the status of a given Freshservice ticket
     """

@@ -174,7 +174,7 @@ class TerminatedUsersTestCase(TestCase):
         # Asserts no errors occured
         mock_report.assert_not_called()
 
-    @patch("organisation.management.commands.department_users_terminated_users_handling.Command.close_offboarding_ticket")
+    @patch("organisation.management.commands.department_users_terminated_users_handling.Command.resolve_offboarding_ticket")
     @patch("organisation.management.commands.department_users_terminated_users_handling.Command.add_public_note")
     @patch("organisation.management.commands.department_users_terminated_users_handling.Command.add_private_note")
     @patch("organisation.management.commands.department_users_terminated_users_handling.Command.create_offboarding_ticket")
@@ -195,7 +195,7 @@ class TerminatedUsersTestCase(TestCase):
         mock_pubnote.assert_called_once()
         mock_close.assert_called_once()
 
-    @patch("organisation.management.commands.department_users_terminated_users_handling.Command.close_offboarding_ticket")
+    @patch("organisation.management.commands.department_users_terminated_users_handling.Command.resolve_offboarding_ticket")
     @patch("organisation.management.commands.department_users_terminated_users_handling.Command.add_public_note")
     @patch("organisation.management.commands.department_users_terminated_users_handling.Command.add_private_note")
     @patch("organisation.management.commands.department_users_terminated_users_handling.Command.create_offboarding_ticket")
@@ -281,7 +281,7 @@ class TerminatedUsersTestCase(TestCase):
         mock_delete.assert_not_called()
 
 
-    @patch("organisation.management.commands.department_users_terminated_users_handling.Command.close_offboarding_ticket")
+    @patch("organisation.management.commands.department_users_terminated_users_handling.Command.resolve_offboarding_ticket")
     @patch("organisation.management.commands.department_users_terminated_users_handling.Command.add_public_note")
     @patch("organisation.management.commands.department_users_terminated_users_handling.Command.add_private_note")
     @patch("organisation.management.commands.department_users_terminated_users_handling.Command.create_offboarding_ticket")
@@ -301,7 +301,7 @@ class TerminatedUsersTestCase(TestCase):
         mock_pubnote.assert_called_once()
         mock_close.assert_called_once()    
         
-    @patch("organisation.management.commands.department_users_terminated_users_handling.Command.close_offboarding_ticket")
+    @patch("organisation.management.commands.department_users_terminated_users_handling.Command.resolve_offboarding_ticket")
     @patch("organisation.management.commands.department_users_terminated_users_handling.Command.add_public_note")
     @patch("organisation.management.commands.department_users_terminated_users_handling.Command.add_private_note")
     @patch("organisation.management.commands.department_users_terminated_users_handling.Command.create_offboarding_ticket")
@@ -367,24 +367,22 @@ class TerminatedUsersTestCase(TestCase):
         example_stage = "TESTING_STAGE"
         example_message = "THIS_IS_AN_EXAMPLE_MESSAGE"
         user = self.user_terminated_after_grace
-        self.cmd.send_failure_email(user=user, stage=example_stage,message=example_message)
+        self.cmd.send_failure_email(user=user, stage=example_stage,failure_message=example_message)
         subject = mail.outbox[0].subject
         body = mail.outbox[0].body
 
         # Validate that it contains the required info
         self.assertTrue(len(mail.outbox),1)
         self.assertIn(user.email,subject)
-        self.assertIn(example_stage,subject)
         self.assertIn(user.email,body)
-        self.assertIn(f"Message: {example_message}",body)
-        self.assertIn(f"Offboarding stage: {example_stage}",body)
+        self.assertIn(f"Failure: '{example_message}'",body)
+        self.assertIn(f"Stage: '{example_stage}'",body)
         self.assertIn(f"ongoing: {str(user.ongoing)}",body)
         self.assertIn(f"termination_date: {str(user.termination_date)}",body)
         self.assertIn(f"offboarding_staged_at: {str(user.offboarding_staged_at)}",body)
         self.assertIn(f"offboarding_exempt: {str(user.offboarding_exempt)}",body)
         self.assertIn(f"offboarding_ticket_id: {str(user.offboarding_ticket_id)}",body)
         self.assertIn(f"term_date_data: {str(user.term_date_data)}",body)
-        self.assertIn(f"ongoing: {str(user.ongoing)}",body)
 
         
 

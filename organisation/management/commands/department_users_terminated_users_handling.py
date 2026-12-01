@@ -8,7 +8,7 @@ from django.utils.timezone import localtime as now
 
 from organisation.models import DepartmentUser
 from organisation.utils import ms_graph_client_token, create_freshservice_ticket, update_freshservice_ticket_status, add_freshservice_ticket_note
-from organisation.enum_library import FSTicketStatus as Status, FSTicketSource as Source
+from organisation.enum_library import FSTicketStatus as Status
 
 
 
@@ -86,6 +86,27 @@ class Command(BaseCommand):
                 try:
                     # Create offboarding ticket
                     staff.offboarding_ticket_id = self.create_offboarding_ticket(staff,termination_grace_period)
+                    if staff.manager is None:
+                        self.add_private_note(
+                            staff,
+                            body="Could not notify employee's manager - No manager found."
+                        )
+                    else:
+                        self.add_public_note(
+                            staff,
+                            body=f"""Hi {staff.manager.get_display_name()},<br><br>
+
+                            This is an automated offboarding ticket.<br>
+                            Your direct report '{staff.get_display_name()}' has been detected as Terminated.<br>
+                            Their Microsoft account and all it's associated data will be automatically deleted in {termination_grace_period} days from now.<br><br>
+                            
+                            If there are problems with this, please email OIM Service Desk at <b>'oim.servicedesk@dbca.wa.gov.au'</b> or call at <b>'(08) 9219 9200'</b>.<br>
+                            To help resolve your request sooner, please quote the ticket ID (<b>SR-{staff.offboarding_ticket_id}</b>) in your request, as it will help staff resolve your issue sooner.<br>
+                            If there are no problems with this employee being offboarded, you may ignore this ticket and it will automatically resolve in {termination_grace_period} days.<br><br>
+
+                            <b>Please do not reply to this ticket.</b>
+                            """
+                        )
                     self.logger.info(f"Offboarding ticket '{staff.offboarding_ticket_id}' for '{staff.email}' created.")
                 except Exception as exc:
                     stage = "staging - ticket management"
@@ -115,6 +136,7 @@ class Command(BaseCommand):
                     # Create ticket if none existed
                     if staff.offboarding_ticket_id is None:
                         self.create_offboarding_ticket(staff,termination_grace_period)
+                        self.add_private_note(staff,"Ticket created during unstaging step - No prior ticket found")
 
                     # Update ticket with new relevant data
                     self.add_private_note(
@@ -125,11 +147,11 @@ class Command(BaseCommand):
                     )
                     self.add_public_note(
                         staff,
-                        f"""{staff.get_display_name()} is no longer terminated and their account is no longer staged for deletion.<br>
+                        f"""{staff.email} is no longer terminated and their account is no longer staged for deletion.<br>
                         This ticket will now be resolved"""
                     )
                     # Close ticket
-                    self.close_offboarding_ticket(staff)
+                    self.resolve_offboarding_ticket(staff)
                     self.logger.info(f"Offboarding ticket '{staff.offboarding_ticket_id}' for '{staff.email}' updated and closed.")
                 except Exception as exc:
                     stage = "unstaging - ticket management"
@@ -169,7 +191,7 @@ class Command(BaseCommand):
                     # Create ticket if it didn't exist
                     if staff.offboarding_ticket_id is None:
                         staff.offboarding_ticket_id = self.create_offboarding_ticket(staff,termination_grace_period)
-                        self.add_private_note(staff,"Staged account found without an offboarding ticket, ticket was during offboarding stage.")
+                        self.add_private_note(staff,"Ticket created during offboarding step - No prior ticket found")
 
                     # Add public facing note to manager notifying them of the deletion cancelation.
                     self.add_public_note(
@@ -181,7 +203,7 @@ class Command(BaseCommand):
                         )
 
                     # close ticket
-                    self.close_offboarding_ticket(staff)
+                    self.resolve_offboarding_ticket(staff)
                     self.logger.info(f"Offboarding ticket '{staff.offboarding_ticket_id}' for '{staff.email}' updated and closed.")
                 except Exception as exc:
                     stage = "offboarding - ticket management"
@@ -201,30 +223,33 @@ class Command(BaseCommand):
     def report_exception(self, exc: Exception, user: DepartmentUser, stage: str, ticketing: bool, failure_emails: bool, termination_grace_period: int):
         """Convenience method to report failures via email and freshservice"""
         self.logger.exception(f"Failure during '{stage}' stage for user '{user.email}'", exc_info=exc)
-        exc_message = str(exc)
+        exc_message = str(exc.message) if hasattr(exc,'message') else str(exc)
+        exc_display = f"{type(exc).__name__}: {exc_message}"
         if ticketing:
             try:
                 self.report_failure_in_ticket(
                     staff=user,
-                    message=f"Failure during '{stage}' stage - IT Assets Admins have been notified and provided failure data",
+                    message=f"<b>Automation Failure:</b><br>Stage: {stage}<br>{exc_display}<br>IT Assets admins have been notified and provided troubleshooting data.",
                     termination_grace_period=termination_grace_period
                 )
             except Exception as e:
                 self.logger.exception(f"failure during Freshservice ticket error reporting.", exc_info = e)
                 # Append Freshservice failure to error message
-                exc_message += f" Additional failure occured during Freshservice ticket error report: {str(e)}"
+                e_message = str(e.message) if hasattr(e,'message') else str(e)
+                e_display = f"{type(e).__name__}: {e_message}"
+                exc_display += f"\nAdditional Freshservice Failure: {e_display}"
         if failure_emails:
             # Send report of failures to admins
-            self.send_failure_email(user,stage, message= exc_message)
+            self.send_failure_email(user,stage, failure_message= exc_display)
             self.logger.info(f"Sent admins failure email regarding '{user.email}'")
 
 
-    def send_failure_email(self, user: DepartmentUser, stage: str, message: str):
-        subject = f"OFFBOARDING: {user.email} failed during {stage}"
+    def send_failure_email(self, user: DepartmentUser, stage: str, failure_message: str):
+        subject = f"OFFBOARDING ERROR: {user.email}"
         message = f"""
         A failure occured while offboarding user '{user.email}'.
-        Offboarding stage: {stage}
-        Message: {message}
+        Stage: '{stage}'
+        Failure: '{failure_message}'
 
         User Details:
         - ongoing: {str(user.ongoing)}
@@ -236,9 +261,9 @@ class Command(BaseCommand):
         """
         html_message = f"""
         <p>
-        A failure occured while offboarding user '{user.email}'.<br>
-        Offboarding stage: {stage}<br>
-        Message: {message}<br>
+        <b>A failure occured while offboarding user '{user.email}'.</b><br>
+        Stage: '{stage}'<br>
+        Failure: '{failure_message}'<br>
         </p>
         <p>
         User Details:<br>
@@ -268,14 +293,15 @@ class Command(BaseCommand):
         return create_freshservice_ticket(
             subject = f"User Offboarding - {staff.email}",
             description = f"""<b>Automated Offboarding Ticket:</b><br>
-            The employee '{staff.email}' was terminated on {staff.termination_date} and their Microsoft account is staged for deletion<br>
-            Their account was disabled as of {str(staff.offboarding_staged_at)} and will be deleted {terminated_account_days} days afterwards without intervention.<br>
+            The employee '{staff.email}' was terminated on {staff.termination_date.strftime('%d/%m/%Y')} and their Microsoft account is staged for deletion.<br>
+            Their account was disabled as of {staff.offboarding_staged_at.strftime('%d/%m/%Y %H:%M')} and will be deleted {terminated_account_days} days afterwards without intervention.<br>
             This ticket will be used to automatically track the progress of this offboarding process.
             """,
-            category = "Service Operations",
-            sub_category = "77 Onboard a new staff member",
+            category = settings.FRESHSERVICE_OFFBOARDING_TICKET_CATEGORY,
+            sub_category = settings.FRESHSERVICE_OFFBOARDING_TICKET_SUBCATEGORY,
             status = Status.PENDING,
-            source = Source.EMPLOYEE_OFFBOARDING,
+            source = settings.FRESHSERVICE_OFFBOARDING_TICKET_SOURCE,
+            group_id= settings.FRESHSERVICE_OFFBOARDING_TICKET_GROUP_ID,
             cc_emails = emails
         )
     def add_public_note(self, staff: DepartmentUser, body: str):
@@ -301,11 +327,11 @@ class Command(BaseCommand):
             body=body
             )
 
-    def close_offboarding_ticket(self,staff: DepartmentUser):
+    def resolve_offboarding_ticket(self,staff: DepartmentUser):
         """
         Convenience method to close the staff's offboarding ticket
         """
-        update_freshservice_ticket_status(ticket_id=staff.offboarding_ticket_id, status=Status.CLOSED)
+        update_freshservice_ticket_status(ticket_id=staff.offboarding_ticket_id, status=Status.RESOLVED)
 
     def report_failure_in_ticket(self, staff: DepartmentUser, message: str, termination_grace_period: int):
         """
@@ -315,11 +341,12 @@ class Command(BaseCommand):
         if staff.offboarding_ticket_id is None:
             staff.offboarding_ticket_id = self.create_offboarding_ticket(staff, termination_grace_period)
             staff.save()
+            self.add_private_note(staff,"Ticket created during failure reporting - No prior ticket found")
         add_freshservice_ticket_note(
             ticket_id=staff.offboarding_ticket_id,
-            body=message,
+            body=message
         )
         update_freshservice_ticket_status(
             ticket_id=staff.offboarding_ticket_id,
-            status=Status.WORKFLOW_FAILED
+            status=Status.OPEN
         )

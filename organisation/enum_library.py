@@ -17,10 +17,3 @@ class FSTicketStatus:
     PENDING = 3
     RESOLVED = 4
     CLOSED = 5
-    WORKFLOW_PROCESSING = 28
-    WORKFLOW_FAILED = 29
-
-class FSTicketSource:
-    """Enum class for Freshservice ticket sources"""
-    EMPLOYEE_OFFBOARDING = 18
-    MONITORING = 1001
