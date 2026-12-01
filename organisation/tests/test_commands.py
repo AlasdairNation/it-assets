@@ -114,10 +114,12 @@ class TerminatedUsersTestCase(TestCase):
         # Validates that a ticket was not created
         mock_ticket.assert_not_called()
 
+    @patch("organisation.management.commands.department_users_terminated_users_handling.Command.add_public_note")
+    @patch("organisation.management.commands.department_users_terminated_users_handling.Command.add_private_note")
     @patch("organisation.management.commands.department_users_terminated_users_handling.Command.create_offboarding_ticket")
     @patch("organisation.management.commands.department_users_terminated_users_handling.DepartmentUser.disable_entra_account")
     @patch("organisation.management.commands.department_users_terminated_users_handling.Command.report_exception")
-    def test_stage_terminated_staff_ticketing(self, mock_report, mock_disable, mock_ticket):
+    def test_stage_terminated_staff_ticketing(self, mock_report, mock_disable, mock_ticket,mock_privnote,mock_pubnote):
         """
         Asserts that stage_terminated_staff generates a ticket when a staff member is staged.
         """
@@ -191,7 +193,7 @@ class TerminatedUsersTestCase(TestCase):
         mock_report.assert_not_called()
         # assert ticket created, notes were appended, and ticket was closed
         mock_create.assert_called_once()
-        mock_privnote.assert_called_once()
+        self.assertEqual(mock_privnote.call_count,2)
         mock_pubnote.assert_called_once()
         mock_close.assert_called_once()
 
