@@ -5,7 +5,8 @@ from django.utils.timezone import localtime as now
 from django.core.management.base import BaseCommand
 
 from assets.tenable_requests import tenable_export_assets, tenable_export_vulns, tenable_export_web_app_vulns, tenable_export_images, tenable_export_image_vulns
-from assets.models import Asset, Vulnerability
+from assets.models import Asset, Vulnerability, AssetTag
+from assets.enum_library import AssetSource
 
 from django.conf import settings
 # from django.core import mail
@@ -30,6 +31,8 @@ class Command(BaseCommand):
             vulns = self.get_vulns_per_asset()
             # Update asset and vuln database
             self.update_assets_and_vulns(assets, vulns)
+            # Prunes any container images not found in the last sync
+            self.prune_unsynced_images()
 
         except Exception as exc:
             self.logger.warning("Failed to sync Tenable assets", exc_info=exc)
@@ -160,3 +163,22 @@ class Command(BaseCommand):
             self.logger.info(f"Pruned {deleted} vulns")
         else:
             self.logger.info("No vulns pruned")
+
+    def prune_unsynced_images(self):
+        """
+        This function deletes any images in the database not synchronised within the last day.
+        """
+        self.logger.info(f"Pruning images not found in the last sync...")
+
+        image_tag = AssetTag.objects.get(
+            name="Container Image",
+            category__name="Devices"
+        )
+        unused_images = Asset.all_states.filter(
+            tags=image_tag,
+            source=AssetSource.CLOUD_SECURITY,
+            last_synced__lt=(now()-timedelta(days=1))
+        )
+        num_pruned = unused_images.count()
+        unused_images.delete()
+        self.logger.info(f"Pruned {num_pruned} unsynced images")

@@ -778,7 +778,7 @@ class AssetAdmin(admin.ModelAdmin):
                     days = int(self.value()[3:])
                     return queryset.filter(last_synced__lt=(now() - timedelta(days=days)))
                 elif self.value() == "LTE_1":
-                    return queryset.filter(last_synced__date__range=(now() - timedelta(days=1), now()))
+                    return queryset.filter(last_synced__gte=(now() - timedelta(days=1)))
                 else:
                     return queryset
             else:
